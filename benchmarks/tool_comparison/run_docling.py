@@ -78,6 +78,13 @@ def main() -> None:
                     break
             except httpx.HTTPError:
                 pass
+            # --rm removes a container that crashed at startup, which would otherwise be waited for forever
+            running = subprocess.run(["docker", "ps", "-q", "--filter", f"name=^{container}$"],
+                                     capture_output=True, text=True).stdout.strip()  # fmt: skip
+            if not running:
+                raise SystemExit(
+                    f"{args.tool}: {container} exited before /health answered; rerun it without --rm to read its logs"
+                )
             time.sleep(1)
         startup = time.perf_counter() - t0
 

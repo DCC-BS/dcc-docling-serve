@@ -29,6 +29,8 @@
     "lighton-ocr-3-vllm",
     "vlm-unlimited-ocr-2",
     "unlimited-ocr-2-sglang",
+    "vlm-granite-docling-v2",
+    "vlm-granite-docling-v2-b64",
     "pp-ocrv6",
     "pp-ocrv6-pp",
     "pp-ocrv6-egret-large"
@@ -202,6 +204,18 @@
       "id": "unlimited-ocr-2-sglang",
       "label": "Unlimited-OCR-2 (whole document, SGLang without docling)",
       "layout": "VLM (whole document)"
+    },
+    {
+      "engine": "Granite-Docling-v2-2B",
+      "id": "vlm-granite-docling-v2",
+      "label": "Granite-Docling-v2-2B (full page, VLM pipeline, vLLM with MTP)",
+      "layout": "VLM (full page)"
+    },
+    {
+      "engine": "Granite-Docling-v2-2B",
+      "id": "vlm-granite-docling-v2-b64",
+      "label": "Granite-Docling-v2-2B (full page, VLM pipeline, vLLM with MTP, 64 pages in flight)",
+      "layout": "VLM (full page, 64 pages in flight)"
     },
     {
       "engine": "RapidOCR",
