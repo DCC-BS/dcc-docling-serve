@@ -16,6 +16,8 @@ IMAGE="${IMAGE:-dcc-docling-serve-test:v1.38.1-cu130-engines}"
 NEMOTRON_IMAGE="${NEMOTRON_IMAGE:-dcc-docling-serve-test:v1.38.1-cu130-nemotron}"
 # Only for the Unlimited-OCR-2 VLM configuration: docling 2.146.0, which parses v2's output (Dockerfile.engines)
 DOCLING_IMAGE="${DOCLING_IMAGE:-dcc-docling-serve-test:v1.38.1-cu130-docling}"
+# Only for the Granite Docling v2 VLM configuration: docling 2.155.0, which has the doclang format (Dockerfile.engines)
+GRANITE_IMAGE="${GRANITE_IMAGE:-dcc-docling-serve-test:v1.38.1-cu130-granite}"
 # The GLM-OCR configurations can run in an image with a patched plugin (the default is IMAGE)
 GLM_IMAGE="${GLM_IMAGE:-$IMAGE}"
 DOCLING_GPU="${DOCLING_GPU:-0}"
@@ -33,6 +35,12 @@ DOCS=("${DCC_INTERNAL_DOCS:-../internal/docs}" synthetic ../../data/ocr.png publ
 NEMOTRON_PARSE_REVISION=e7ea79242a87ea0ad3919b672bfedb429a683206
 NEMOTRON_PARSE_DIR=/root/.cache/huggingface/nemotron-3.5-parse
 LIGHTON_REVISION=b71010f095dc3735de7ee6b9969bff8f8f50b39a
+# Granite Docling v2 runs through vLLM's Transformers backend, which needs DeepStack support from vLLM
+# main (later than 0.34.0) and transformers 5.23.0, as the model card says; MTP drafts 3 tokens a step
+GRANITE_REVISION=a1b4c952511c391036c850cf755bded552734f4d
+GRANITE_VLLM_IMAGE="${GRANITE_VLLM_IMAGE:-vllm/vllm-openai:nightly}"
+GRANITE_SETUP="pip install -q transformers==5.23.0"
+GRANITE_MTP="${GRANITE_MTP:-3}"  # num_speculative_tokens; 0 serves without MTP
 # Unlimited-OCR-2: vLLM does not run v2 yet (vllm-project/vllm#64016); Baidu's SGLang build ships in the model repo
 # The versions LightOn tests (its pyproject's vllm extra); the vLLM images ship transformers 5.17
 LIGHTON_IMAGE=vllm/vllm-openai:v0.30.0
@@ -129,7 +137,7 @@ gpu_processes() {  # compute processes on GPU index $1
 }
 GPUS=("$DOCLING_GPU")
 any_wanted release-glm release-glm-pp glm-egret-large vlm-nemotron-parse vlm-lighton-ocr-3 lighton-ocr-3-vllm \
-    vlm-unlimited-ocr-2 unlimited-ocr-2-sglang && GPUS+=("$VLLM_GPU")
+    vlm-unlimited-ocr-2 unlimited-ocr-2-sglang vlm-granite-docling-v2 vlm-granite-docling-v2-b64 && GPUS+=("$VLLM_GPU")
 for gpu in $(printf '%s\n' "${GPUS[@]}" | sort -u); do
     busy=$(gpu_processes "$gpu")
     if [[ -n "$busy" && "$ALLOW_BUSY_GPU" != 1 ]]; then
@@ -155,6 +163,10 @@ docker build -q -f Dockerfile.engines --build-arg BASE_IMAGE="$BASE_IMAGE" --tar
 if any_wanted nemotron-ocr nemotron-ocr-pp nemotron-ocr-egret-large; then
     docker build -q -f Dockerfile.engines --build-arg BASE_IMAGE="$BASE_IMAGE" --target engines-nemotron \
         -t "$NEMOTRON_IMAGE" . >/dev/null
+fi
+if any_wanted vlm-granite-docling-v2 vlm-granite-docling-v2-b64; then
+    docker build -q -f Dockerfile.engines --build-arg BASE_IMAGE="$BASE_IMAGE" --target engines-granite \
+        -t "$GRANITE_IMAGE" . >/dev/null
 fi
 if wanted vlm-unlimited-ocr-2; then
     docker build -q -f Dockerfile.engines --build-arg BASE_IMAGE="$BASE_IMAGE" --target engines-docling \
@@ -250,6 +262,23 @@ if any_wanted vlm-unlimited-ocr-2 unlimited-ocr-2-sglang; then
         uv run --script run_unlimited_ocr.py --tool unlimited-ocr-2-sglang --url "$UNLIMITED_URL" \
             --results "$RESULTS" --docs "${DOCS[@]}" --logit-processor "$HF_CACHE/unlimited-ocr-2/ngram_processor.txt" "${EXTRA_ARGS[@]}"
     fi
+fi
+if any_wanted vlm-granite-docling-v2 vlm-granite-docling-v2-b64; then
+    SPECULATIVE=""
+    (( GRANITE_MTP > 0 )) && SPECULATIVE="--speculative-config '{\"method\":\"mtp\",\"num_speculative_tokens\":$GRANITE_MTP}'"
+    # The model card's flags; --api-server-count 8 wants 32 CPU cores, so it stays at vLLM's default here
+    start_vllm granite-docling-v2 "$GRANITE_VLLM_IMAGE" \
+        "$GRANITE_SETUP && exec vllm serve ibm-granite/granite-docling-v2-2b --revision $GRANITE_REVISION \
+         --served-model-name ibm-granite/granite-docling-v2-2b --port 8000 --model-impl transformers \
+         --max-model-len 32768 --max-num-batched-tokens 16384 --limit-mm-per-prompt '{\"image\":1}' \
+         $SPECULATIVE --gpu-memory-utilization $VLLM_MEMORY"
+    run_config vlm-granite-docling-v2 --image "$GRANITE_IMAGE" --option pipeline=vlm \
+        --option vlm_pipeline_preset=granite-docling-v2-2b
+    # docling sends one batch of page_batch_size (default 4) pages at a time; the model card keeps 64 or more in flight
+    GRANITE_PRESETS=$(jq -c '."granite-docling-v2-2b".engine_options.concurrency = 64' vlm_presets.json)
+    run_config vlm-granite-docling-v2-b64 --image "$GRANITE_IMAGE" --option pipeline=vlm \
+        --option vlm_pipeline_preset=granite-docling-v2-2b \
+        --env DOCLING_PERF_PAGE_BATCH_SIZE=64 --env "DOCLING_SERVE_CUSTOM_VLM_PRESETS=$GRANITE_PRESETS"
 fi
 stop_vllm
 

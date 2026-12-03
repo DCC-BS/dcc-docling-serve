@@ -3,6 +3,7 @@
 #   engines           our published docling-serve image plus docling's Egret layout weights
 #   engines-nemotron  engines plus docling's built-in Nemotron OCR v2 engine (ocr_preset nemotron-ocr)
 #   engines-docling   engines with a newer docling, for the Unlimited-OCR-2 VLM configuration
+#   engines-granite   engines with docling 2.155.0, for the Granite Docling v2 VLM configuration
 #
 #   docker build -f Dockerfile.engines --target engines -t dcc-docling-serve-test:v1.38.1-cu130-engines .
 #   docker build -f Dockerfile.engines --target engines-nemotron -t dcc-docling-serve-test:v1.38.1-cu130-nemotron .
@@ -45,3 +46,16 @@ FROM engines AS engines-docling
 # Its requirements are the ones the image already meets, so only docling-slim changes.
 ARG DOCLING_VERSION=2.146.0
 RUN pip install --no-cache-dir --no-deps "docling-slim==${DOCLING_VERSION}"
+
+FROM engines AS engines-granite
+
+# docling 2.155.0 adds the Granite Docling v2 presets and the doclang response format
+# (docling-project/docling#5612); its DocLang parser needs docling-core 2.108.0.
+ARG DOCLING_VERSION=2.155.0
+ARG DOCLING_CORE_VERSION=2.108.0
+# docling-jobkit 3.9.1 fails at startup with docling 2.155 ("The pipeline None is not implemented")
+ARG DOCLING_JOBKIT_VERSION=3.10.0
+# docling 2.155 needs docling-parse 7.28 (DoclingThreadedPdfParser.cancel)
+ARG DOCLING_PARSE_VERSION=7.28.0
+RUN pip install --no-cache-dir --no-deps "docling-slim==${DOCLING_VERSION}" "docling-core==${DOCLING_CORE_VERSION}" \
+        "docling-jobkit==${DOCLING_JOBKIT_VERSION}" "docling-parse==${DOCLING_PARSE_VERSION}"

@@ -706,6 +706,64 @@ The client does give us two things docling doesn't: a short description of each 
 the data of charts as a table. If we want LightOnOCR-3 for handwriting or photos, the way in is
 through docling, once docling keeps its HTML tables.
 
+#### Granite Docling v2 2B, December 2026
+
+IBM's granite-docling-v2-2b (Apache 2.0, DocLang output) on the same 96 documents, through
+docling 2.155.0's VLM pipeline (preset `granite-docling-v2-2b` in `vlm_presets.json`, the
+settings of docling's `granite_docling_v2_2b` preset, pages at 144 DPI). The server is a vLLM
+nightly (0.34.1rc1.dev353) with transformers 5.23.0 and the model card's flags, including MTP
+speculative decoding with 3 draft tokens. One timed pass on an RTX 4090. The docling side runs
+in the `engines-granite` test image: our v1.38.1 image with docling 2.155.0, docling-core 2.108.0,
+docling-jobkit 3.10.0 and docling-parse 7.28.0 (docling-serve won't start, or fails on every PDF,
+with the image's older versions). The time leaves out the hand-written `note.jpg`, which the
+other rows didn't have.
+
+| Configuration | Time | Synthetic F1 | Tables | Headings | XFUND recall / precision | Text-layer recall / precision | Handwritten note |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Granite Docling v2 2B (whole page, MTP) | 1'125 s | 0.94 | 1.00 | 1.00 | 0.93 / 0.95 | 0.79 / 0.88 | 83 % |
+| Same, 64 pages in flight, vLLM capped at 10 GB | 642 s | | | | | | |
+
+The second row (`vlm-granite-docling-v2-b64`, run 2026-12-03) sets
+`DOCLING_PERF_PAGE_BATCH_SIZE=64` and preset concurrency 64. Its scores match the first row (greedy
+decoding; same text-layer means, same dropped plan page). It ran with docling-serve and vLLM on
+one GPU and `VLLM_MEMORY=0.42` (8.7 GB in use, KV cache for 46k tokens, so vLLM keeps only
+about 15–25 pages running and queues the rest); with the default 0.85 it would be faster.
+
+The best full-page VLM so far, but not a replacement for the image. Decision (December 2026): we
+don't adopt it for now.
+
+
+- **Quality.** Perfect tables and headings on the made-up documents, which no OCR row has
+  (PP-DocLayout-V3 rows: 0.99 / 0.87–0.89), and on XFUND the best recall of all docling rows
+  but LightOnOCR's, at 0.95 precision (GLM-OCR + PP-DocLayout-V3: 0.89 / 0.97). It
+  reads English handwriting (83 %, against 27–39 % for the OCR engines and 98 % for GLM-OCR).
+  Like every full-page VLM it retypes born-digital pages, so precision on the text layer drops
+  to 0.88 (0.94 with PP-OCRv6 + PP-DocLayout-V3), and it misses plan labels (recall 0.79,
+  against 0.84). One plan drawing came out empty: the model's DocLang for the page was not
+  valid XML and docling dropped the whole page (`partial_success`).
+- **Speed.** 3.7× slower than RapidOCR + PP-DocLayout-V3 (301 s) and 2.3× slower than GLM-OCR +
+  PP-DocLayout-V3 (482 s), but 4.5× faster than the other full-page VLMs. Born-digital PDFs
+  cost 0.8–2 s per page, against 0.1–0.2 s when docling takes the text layer.
+- **MTP and concurrency.** MTP works on the vLLM nightly: mean acceptance length 3.65 of 4.
+  Docling sends only `page_batch_size` (4) pages at a time, which leaves vLLM mostly idle.
+  Measured directly on 128 pages of the CELEX regulation, the server does:
+
+  | Requests in flight | With MTP | Without MTP |
+  | ---: | ---: | ---: |
+  | 4 | 1.33 pages/s | 0.73 pages/s |
+  | 16 | 3.16 pages/s | 1.93 pages/s |
+  | 64 | 4.23 pages/s | 3.14 pages/s |
+
+  MTP is worth 1.8× at docling's default and 1.35× at 64 requests. With
+  `DOCLING_PERF_PAGE_BATCH_SIZE=64` and preset concurrency 64 the whole set takes 642 s instead
+  of 1'125 s (2.1× RapidOCR + PP-DocLayout-V3) and the 603-page regulation 196 s instead of
+  474 s (RapidOCR + PP-DocLayout-V3: 102 s), even with vLLM capped at 10 GB. Short documents
+  gain little: a 2-page plan still takes 25 s.
+- **Deployment.** A second model server next to docling-serve: the 2B model in bf16 plus KV
+  cache wants a GPU slice of its own, and it needs a vLLM build newer than 0.34.0 and
+  transformers 5.23.0. On this build the MTP drafter gets no image embeddings (vLLM logs
+  "text-only draft inputs"); acceptance is high anyway.
+
 GLM-OCR's weak tables and headings come from the plugin, not the model: it returns one text
 cell per region, so docling can't build table cells or tell a heading from body text. The
 `fix/line-level-cells` branch of docling-glm-ocr gives each text line its own box and lifts

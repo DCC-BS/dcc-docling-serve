@@ -1,4 +1,51 @@
 {
+  "granite-docling-v2-2b": {
+    "engine_options": {
+      "concurrency": 16,
+      "engine_type": "api",
+      "params": {
+        "include_stop_str_in_output": true,
+        "max_tokens": 16384,
+        "model": "ibm-granite/granite-docling-v2-2b",
+        "skip_special_tokens": false,
+        "temperature": 0.0
+      },
+      "timeout": 180,
+      "url": "http://engines-vllm-granite-docling-v2:8000/v1/chat/completions"
+    },
+    "model_spec": {
+      "api_overrides": {
+        "api": {
+          "params": {
+            "include_stop_str_in_output": true,
+            "max_tokens": 16384,
+            "model": "ibm-granite/granite-docling-v2-2b",
+            "skip_special_tokens": false,
+            "temperature": 0.0
+          }
+        }
+      },
+      "default_repo_id": "ibm-granite/granite-docling-v2-2b",
+      "extra_generation_config": {
+        "skip_special_tokens": false
+      },
+      "max_new_tokens": 16384,
+      "name": "Granite-Docling-v2-2B",
+      "prompt": "<doclang>",
+      "response_format": "doclang",
+      "revision": "a1b4c952511c391036c850cf755bded552734f4d",
+      "stop_strings": [
+        "</doclang>",
+        "<|end_of_text|>"
+      ],
+      "supported_engines": [
+        "api"
+      ],
+      "temperature": 0.0,
+      "trust_remote_code": false
+    },
+    "scale": 2.0
+  },
   "lighton-ocr-3": {
     "engine_options": {
       "concurrency": 8,
