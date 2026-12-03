@@ -125,7 +125,7 @@ ghcr.io/dcc-bs/dcc-docling-serve:latest
 
 | Service | Image |
 | --- | --- |
-| **vllm-glm-ocr** | `vllm/vllm-openai:v0.30.0` |
+| **vllm-glm-ocr** | `vllm/vllm-openai:v0.34.0` |
 | **docling-serve** | `ghcr.io/dcc-bs/dcc-docling-serve:latest` |
 
 Environment variables are documented in `.env.example`.
@@ -399,7 +399,8 @@ docker run -d \
   --served-model-name zai-org/GLM-OCR \
   --port 8000 \
   --trust-remote-code \
-  --max-num-batched-tokens 8192
+  --max-num-batched-tokens 8192 \
+  --max-model-len 24576
 ```
 
 ### Required: `--max-num-batched-tokens 8192`
@@ -426,6 +427,20 @@ headroom.
 
 > **Note:** `--limit-mm-per-prompt` does **not** control the encoder cache size in
 > vLLM 0.16.0. That flag only limits the *count* of images per request.
+
+### `--max-model-len 24576`
+
+GLM-OCR's default context length is 131072 tokens. vLLM only starts if one request of that
+length fits in the KV cache, which needs 8.0 GiB. An empty RTX 4090 has 19.9 GiB for it, but
+when another process holds most of the GPU, startup fails: in one such case 1.9 GiB were left,
+and 32768 (2.0 GiB needed, 1.84 GiB left) failed as well.
+
+24576 covers the largest request docling-glm-ocr sends with its defaults: a crop at
+`max_image_pixels` (4.5 MP) is 5814 prompt tokens, and its output budget is
+`min(max_tokens, 4.5 × max_tokens_per_megapixel)` = 11250 tokens, 17064 in all. With 16384,
+vLLM cuts that crop's output at 10570 tokens. 24576 also leaves room for the full
+`max_tokens` of 16384 on such a crop (22198 tokens). The KIS cluster runs GLM-OCR with
+`--max-model-len 32000` (`kdkp-kis-k8s-config`, `apps/vllm-glm-ocr/values.yaml`).
 
 ## Testing
 

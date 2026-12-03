@@ -26,6 +26,10 @@ services:
       - --trust-remote-code
       - --max-num-batched-tokens
       - "8192"
+      # The default (131072) needs 8 GiB of KV cache and fails on a 24 GB GPU shared with other work;
+      # 24576 covers the largest crop docling-glm-ocr sends (README: vLLM GLM-OCR container)
+      - --max-model-len
+      - "24576"
     deploy:
       resources:
         reservations:
