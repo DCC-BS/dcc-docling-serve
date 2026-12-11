@@ -12,15 +12,24 @@
 
 ARG DOCLING_SERVE_IMAGE=ghcr.io/docling-project/docling-serve
 # The release CI builds on (DOCLING_SERVE_VERSION in .github/workflows/ci.yml)
-ARG DOCLING_SERVE_TAG=v1.41.0
+ARG DOCLING_SERVE_TAG=v1.42.0
 FROM ${DOCLING_SERVE_IMAGE}:${DOCLING_SERVE_TAG}
 
 # GPU images: run RapidOCR's onnxruntime on the GPU instead of the CPU (no-op on CPU images)
-ARG ONNXRUNTIME_CUDA12_INDEX=https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-12/pypi/simple/
 COPY dcc-docling-serve/plugins/install_onnxruntime_gpu.sh /tmp/install_onnxruntime_gpu.sh
-RUN ONNXRUNTIME_CUDA12_INDEX="${ONNXRUNTIME_CUDA12_INDEX}" sh /tmp/install_onnxruntime_gpu.sh install
+RUN sh /tmp/install_onnxruntime_gpu.sh install
 USER 0
 RUN sh /tmp/install_onnxruntime_gpu.sh register-libs
+# Fonts for PDFs that do not embed theirs (Arial, Times New Roman, Calibri, Cambria): the base image
+# has none since docling-serve v1.42.0 (CentOS Stream 10 minimal), and docling-parse then draws an
+# empty box for each glyph on the page image that layout and OCR work on. Liberation, Carlito and
+# Caladea have the metrics of the Microsoft fonts. About +20 MB.
+RUN microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+        fontconfig dejavu-sans-fonts dejavu-serif-fonts dejavu-sans-mono-fonts \
+        liberation-sans-fonts liberation-serif-fonts liberation-mono-fonts \
+        google-carlito-fonts google-crosextra-caladea-fonts \
+    && microdnf clean all && rm -rf /var/cache/dnf /var/cache/yum \
+    && fc-match Arial | grep -q Liberation
 # Back to the upstream image's user
 USER 1001
 
