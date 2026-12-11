@@ -290,7 +290,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--docs", type=Path, required=True, help="Folder with the documents to convert")
     parser.add_argument("--variants", nargs="+", choices=list(VARIANTS), default=list(VARIANTS))
-    parser.add_argument("--tag", default="v1.35.0", help="Tag of all docling-serve images (default: %(default)s)")
+    parser.add_argument("--tag", default="v1.42.0", help="Tag of all docling-serve images (default: %(default)s)")
     parser.add_argument(
         "--image",
         action="append",
