@@ -11,11 +11,14 @@ image that bundles two community plugins:
 | --- | --- | --- | --- |
 | `ghcr.io/dcc-bs/dcc-docling-serve` | `docling-serve` | linux/amd64 | Base image, packages from PyPI (torch with CUDA 13) |
 | `ghcr.io/dcc-bs/dcc-docling-serve-cpu` | `docling-serve-cpu` | linux/amd64, linux/arm64 | CPU-only, torch from PyTorch CPU index |
-| `ghcr.io/dcc-bs/dcc-docling-serve-cu128` | `docling-serve-cu128` | linux/amd64 | CUDA 12.8, torch from cu128 index |
-| `ghcr.io/dcc-bs/dcc-docling-serve-cu130` | `docling-serve-cu130` | linux/amd64 | CUDA 13.0, torch from cu130 index |
+| `ghcr.io/dcc-bs/dcc-docling-serve-cu13` | `docling-serve-cu13` | linux/amd64 | The CUDA 13.x build of the release (today CUDA 13.2); the same image as `-cu132` |
+| `ghcr.io/dcc-bs/dcc-docling-serve-cu132` | `docling-serve-cu132` | linux/amd64 | CUDA 13.2, torch from cu132 index |
 
-Each image is tagged with the docling-serve version it is built on (e.g. `v1.41.0`) and `:latest`:
-`dcc-docling-serve:v1.41.0` is docling-serve v1.41.0 with our plugins and patches.
+docling-serve v1.42.0 stopped building `-cu128` and `-cu130`, so ours end at `v1.41.0`. The
+CUDA 13 images need NVIDIA driver 580 or newer.
+
+Each image is tagged with the docling-serve version it is built on (e.g. `v1.42.0`) and `:latest`:
+`dcc-docling-serve:v1.42.0` is docling-serve v1.42.0 with our plugins and patches.
 
 ## Plugins
 
@@ -241,8 +244,8 @@ OCR engine, onnxruntime backend) runs on the CPU even on a GPU and dominates the
 processing time. `plugins/install_onnxruntime_gpu.sh` fixes this at build time for
 every image whose torch has CUDA support. CPU images are left unchanged.
 
-- It replaces `onnxruntime` with the matching `onnxruntime-gpu`: PyPI for CUDA 13
-  (same version as upstream), the onnxruntime CUDA 12 feed for CUDA 12.
+- It replaces `onnxruntime` with the matching `onnxruntime-gpu` from PyPI (built for
+  CUDA 13, same version as upstream).
 - It registers the CUDA/cuDNN libraries of the `nvidia-*` wheels with `ldconfig`,
   so the CUDA provider loads regardless of whether torch was imported first.
 - The build fails if `CUDAExecutionProvider` is missing or its libraries do not resolve.
@@ -250,15 +253,36 @@ every image whose torch has CUDA support. CPU images are left unchanged.
 No request option is needed. docling already enables CUDA for RapidOCR when the
 accelerator device is CUDA, which it is by default when a GPU is visible.
 
+## Fonts for PDFs without embedded fonts
+
+docling-parse renders each page for the layout model and for OCR with the fonts of the PDF, or
+with a system font when the PDF does not embed its own (common for Arial and Times New Roman).
+Since docling-serve v1.42.0 the upstream image (CentOS Stream 10 minimal) has no fonts at all,
+and such text is drawn as one empty box per glyph: the text of the page is still read from the
+PDF, but layout sees boxes (on a 38-page report with Arial, 46 section headers instead of 81 and
+6 captions instead of 21). The image installs DejaVu, Liberation (metrics of Arial, Times New
+Roman, Courier New), Carlito (Calibri) and Caladea (Cambria), about +20 MB; the build fails if
+Arial does not resolve to Liberation.
+
 ## Legacy Office files (.doc, .rtf, .xls, .ppt)
 
 docling converts Word 97–2003 (`.doc`, `.dot`), RTF, `.xls` and `.ppt` files to their modern
 counterparts with LibreOffice before parsing them (`convert_to_modern_format` in
 `docling/backend/docx/drawingml/utils.py`). The upstream image has no LibreOffice, so these files
 fail with "An unexpected error occurred while opening the document …". The image installs
-LibreOffice Writer, Calc and Impress from the base image's AppStream repo (no weak deps, about
-+650 MB). docling runs each conversion as a throwaway `soffice` process with its own profile in a
-temporary directory and a 120 s timeout (`convert_to_modern_format`), so the container needs a writable `/tmp`.
+LibreOffice Writer, Calc and Impress (about +600 MB). docling runs each conversion as a throwaway
+`soffice` process with its own profile in a temporary directory and a 120 s timeout
+(`convert_to_modern_format`), so the container needs a writable `/tmp`.
+
+CentOS Stream 10, the base image since docling-serve v1.42.0, has no LibreOffice packages (nor
+does EPEL 10), so LibreOffice comes from The Document Foundation's RPMs, installed to
+`/opt/libreoffice<major.minor>` with `soffice` linked into `/usr/local/bin`. The Dockerfile pins
+the build (`LIBREOFFICE_VERSION`, e.g. `26.8.3.1`) and the SHA-256 of the x86_64 and the aarch64
+archive, and downloads from `downloadarchive.documentfoundation.org/libreoffice/old/`, where a
+build stays after the next release. Renovate does not follow it. To update, set the version to a
+released build (the builds under `libreoffice/stable/<version>/` are also in the archive, under
+their four-part number) and both sums from the `.sha256` files next to the archives; the e2e test
+`test_legacy_word_doc` checks the result.
 
 ## Health-probe log muting
 
@@ -494,7 +518,7 @@ Tests are skipped automatically when `DOCLING_SERVE_URL` is not set.
 ## Processing-time benchmark
 
 `benchmarks/e2e_timing.py` compares end-to-end conversion time of the official and
-our docling-serve images (CU130 and CPU) and plain docling installed from PyPI. The
+our docling-serve images (CU132 and CPU) and plain docling installed from PyPI. The
 variants run one after another. Each one gets a cold conversion to load its models,
 then converts every document `--repeats` times with the options in `OPTIONS`.
 Results (raw JSONL plus `summary.md` with per-stage timings) go to `benchmarks/results/`.
@@ -504,7 +528,7 @@ them, point `--docs` at `benchmarks/tool_comparison/synthetic`.
 
 ```bash
 uv run --script benchmarks/e2e_timing.py --docs benchmarks/internal/docs
-uv run --script benchmarks/e2e_timing.py --docs benchmarks/internal/docs --variants official-cu130 custom-cu130 --repeats 1
+uv run --script benchmarks/e2e_timing.py --docs benchmarks/internal/docs --variants official-cu132 custom-cu132 --repeats 1
 ```
 
 ## Converter comparison
@@ -844,7 +868,7 @@ check to the upgrade list below that lists still appear.
 
 Our image changes upstream in a few places (plugins, GPU OCR, the words
 of each page). Check each one before publishing an image built on a new docling-serve
-version (replace `v1.41.0` with the new tag). Build the image first (step 2) for the checks that use it.
+version (replace `v1.42.0` with the new tag). Build the image first (step 2) for the checks that use it.
 
 1. **Plugins in the web UI.** We ship upstream's UI unchanged. Check that the plugins
    still show up where the UI reads its choices from: `glm-ocr-remote` under the OCR
@@ -855,25 +879,25 @@ version (replace `v1.41.0` with the new tag). Build the image first (step 2) for
    docker run -d --name upgrade-check -p 5099:5001 -e DOCLING_SERVE_ENABLE_UI=true \
      -e DOCLING_SERVE_ALLOW_EXTERNAL_PLUGINS=true \
      -e 'DOCLING_SERVE_CUSTOM_LAYOUT_PRESETS={"ppdoclayout-v3": {"kind": "ppdoclayout-v3"}}' \
-     dcc-docling-serve-test:cu130
+     dcc-docling-serve-test:cu132
    curl -s localhost:5099/v1/capabilities | python3 -c "import sys, json; s = json.load(sys.stdin)['stages']; \
      print([p['id'] for p in s['ocr']['presets']], [p['id'] for p in s['layout']['presets']])"
    docker rm -f upgrade-check
    ```
 
-2. **Build the images locally** (CU130 and CPU at least). The build itself fails if
+2. **Build the images locally** (CU132 and CPU at least). The build itself fails if
    onnxruntime-gpu has no CUDA provider or its libraries do not resolve:
 
    ```bash
-   docker build --build-arg DOCLING_SERVE_IMAGE=ghcr.io/docling-project/docling-serve-cu130 \
-     --build-arg DOCLING_SERVE_TAG=v1.41.0 -t dcc-docling-serve-test:cu130 \
+   docker build --build-arg DOCLING_SERVE_IMAGE=ghcr.io/docling-project/docling-serve-cu132 \
+     --build-arg DOCLING_SERVE_TAG=v1.42.0 -t dcc-docling-serve-test:cu132 \
      -f plugins/Dockerfile.docling-serve plugins/
    ```
 
 3. **GPU OCR at runtime.** The RapidOCR session must list `CUDAExecutionProvider` first:
 
    ```bash
-   docker run --rm --gpus device=0 --entrypoint python dcc-docling-serve-test:cu130 -c "
+   docker run --rm --gpus device=0 --entrypoint python dcc-docling-serve-test:cu132 -c "
    import glob, onnxruntime as ort
    model = sorted(glob.glob('/opt/app-root/src/.cache/docling/models/RapidOcr/*det*.onnx'))[0]
    print(ort.InferenceSession(model, providers=['CUDAExecutionProvider', 'CPUExecutionProvider']).get_providers())"
@@ -886,16 +910,23 @@ version (replace `v1.41.0` with the new tag). Build the image first (step 2) for
    removed with the move to 1.37.0):
 
    ```bash
-   docker run --rm --entrypoint python dcc-docling-serve-test:cu130 -c \
+   docker run --rm --entrypoint python dcc-docling-serve-test:cu132 -c \
      "import docling.models.base_ocr_model as m; print(hasattr(m.BaseOcrModel, '_is_rule_like'))"
    ```
 
-5. **Words of each page.** Check that the option and the field are still there,
+5. **Fonts.** A PDF without embedded fonts must render as text, not as boxes: Arial has
+   to resolve to Liberation Sans (the build checks this too).
+
+   ```bash
+   docker run --rm --entrypoint fc-match dcc-docling-serve-test:cu132 Arial
+   ```
+
+6. **Words of each page.** Check that the option and the field are still there,
    and that they survive nesting (a stale holder schema drops the field on the way
    out):
 
    ```bash
-   docker run --rm --entrypoint python dcc-docling-serve-test:cu130 -c "
+   docker run --rm --entrypoint python dcc-docling-serve-test:cu132 -c "
    from docling.datamodel.service.responses import ConvertDocumentResponse, ExportDocumentResponse
    from docling.datamodel.service.options import ConvertDocumentsOptions
    print('option:', 'include_word_boxes' in ConvertDocumentsOptions.model_fields)
@@ -904,29 +935,29 @@ version (replace `v1.41.0` with the new tag). Build the image first (step 2) for
    print('answered:', 'word_boxes' in r.model_dump()['document'])"
    ```
 
-6. **Speed kept.** Compare timings against the previous release; born-digital documents
+7. **Speed kept.** Compare timings against the previous release; born-digital documents
    (the CELEX regulation) should not be OCR-bound:
 
    ```bash
-   uv run --script benchmarks/e2e_timing.py --docs benchmarks/internal/docs --tag v1.41.0 --variants official-cu130 custom-cu130 \
-     --image custom-cu130=dcc-docling-serve-test:cu130
+   uv run --script benchmarks/e2e_timing.py --docs benchmarks/internal/docs --tag v1.42.0 --variants official-cu132 custom-cu132 \
+     --image custom-cu132=dcc-docling-serve-test:cu132
    ```
 
-7. **Plugins.** Run the e2e tests against the stack (GLM-OCR via vLLM, PP-DocLayout-V3)
+8. **Plugins.** Run the e2e tests against the stack (GLM-OCR via vLLM, PP-DocLayout-V3)
    and convert a document in the web UI with both plugins selected. Then check that
    PP-DocLayout-V3 still produces lists: its list detection hooks into docling's layout
    post-processing and switches itself off (warning "list detection is off" or "list
    detection failed" in the logs) if docling changed it. `benchmarks/list_eval/run_all.sh
-   dcc-docling-serve-test:cu130` should show the `pp-rules` numbers from the table above.
+   dcc-docling-serve-test:cu132` should show the `pp-rules` numbers from the table above.
 
-8. **Publish.** Merge to `main`, then run the *Build docling-serve with layout and OCR
-   plugins* workflow with `version=v1.41.0`:
+9. **Publish.** Merge to `main`, then run the *Build docling-serve with layout and OCR
+   plugins* workflow with `version=v1.42.0`:
 
    ```bash
-   gh workflow run cd.yml -f version=v1.41.0
+   gh workflow run cd.yml -f version=v1.42.0
    ```
 
-9. **Documentation.** Update the docling pages of the documentation repo
+10. **Documentation.** Update the docling pages of the documentation repo
    (`markdown/docling/serve.md`) to match: the version in the *Releases* example, the
    features and environment variables of any patch added or removed, and the plugin
    versions if they changed. Open a PR there.
@@ -939,9 +970,9 @@ Runs on push/PR: lint with ruff.
 
 ### Docker image (`.github/workflows/cd.yml`)
 
-Builds and pushes the patched docling-serve images (default, `-cpu`, `-cu128`, `-cu130`)
+Builds and pushes the patched docling-serve images (default, `-cpu`, `-cu132` and its alias `-cu13`)
 to GHCR. It runs **only when dispatched manually** (Actions → *Build docling-serve with
-layout and OCR plugins* → Run workflow, or `gh workflow run cd.yml -f version=v1.41.0`);
+layout and OCR plugins* → Run workflow, or `gh workflow run cd.yml -f version=v1.42.0`);
 pushing to `main` never publishes an image. Its one input, `version`, is a docling-serve
 release tag: every variant is built on that upstream tag and published under the same tag
 and `:latest`. Moving tags such as `main` or `latest` are refused.
@@ -954,7 +985,7 @@ that digest, so all variants of one run share the same base. The digest is shown
 run summary and stored in the image labels:
 
 ```bash
-docker inspect ghcr.io/dcc-bs/dcc-docling-serve:v1.41.0 \
+docker inspect ghcr.io/dcc-bs/dcc-docling-serve:v1.42.0 \
   --format '{{ index .Config.Labels "org.opencontainers.image.base.name" }} {{ index .Config.Labels "org.opencontainers.image.base.digest" }}'
 ```
 

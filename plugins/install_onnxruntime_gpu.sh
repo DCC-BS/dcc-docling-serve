@@ -36,9 +36,6 @@ install)
         python -c 'import importlib.metadata as m; m.version("nvidia-curand")' 2>/dev/null \
             || pip install --no-cache-dir --no-deps "nvidia-curand>=10,<11"
         ;;
-    12.*)
-        pip install --no-cache-dir --no-deps --index-url "${ONNXRUNTIME_CUDA12_INDEX}" onnxruntime-gpu
-        ;;
     *)
         echo "No onnxruntime-gpu build known for CUDA ${CUDA_VERSION}" >&2
         exit 1

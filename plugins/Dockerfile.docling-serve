@@ -1,22 +1,56 @@
 ARG DOCLING_SERVE_IMAGE=ghcr.io/docling-project/docling-serve
 # The release CI builds on (DOCLING_SERVE_VERSION in .github/workflows/ci.yml); CD passes its own
-ARG DOCLING_SERVE_TAG=v1.41.0
+ARG DOCLING_SERVE_TAG=v1.42.0
 FROM ${DOCLING_SERVE_IMAGE}:${DOCLING_SERVE_TAG}
 
 # GPU images: run RapidOCR's onnxruntime on the GPU instead of the CPU (no-op on CPU images)
-ARG ONNXRUNTIME_CUDA12_INDEX=https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-12/pypi/simple/
 COPY install_onnxruntime_gpu.sh /tmp/install_onnxruntime_gpu.sh
-RUN ONNXRUNTIME_CUDA12_INDEX="${ONNXRUNTIME_CUDA12_INDEX}" sh /tmp/install_onnxruntime_gpu.sh install
+RUN sh /tmp/install_onnxruntime_gpu.sh install
 USER 0
 RUN sh /tmp/install_onnxruntime_gpu.sh register-libs
+# Fonts for PDFs that do not embed theirs (Arial, Times New Roman, Calibri, Cambria): the base image
+# has none since docling-serve v1.42.0 (CentOS Stream 10 minimal), and docling-parse then draws an
+# empty box for each glyph on the page image that layout and OCR work on. Liberation, Carlito and
+# Caladea have the metrics of the Microsoft fonts. About +20 MB.
+RUN microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+        fontconfig dejavu-sans-fonts dejavu-serif-fonts dejavu-sans-mono-fonts \
+        liberation-sans-fonts liberation-serif-fonts liberation-mono-fonts \
+        google-carlito-fonts google-crosextra-caladea-fonts \
+    && microdnf clean all && rm -rf /var/cache/dnf /var/cache/yum \
+    && fc-match Arial | grep -q Liberation
 # Legacy Office files (.doc/.dot, .rtf, .xls, .ppt): docling converts them to .docx/.xlsx/.pptx with
 # LibreOffice (docling/backend/docx/drawingml/utils.py, convert_to_modern_format) and fails with
 # "An unexpected error occurred while opening the document" when soffice is missing.
-# Writer, Calc and Impress only, no weak deps (no Java, no GUI extras): about +650 MB.
-RUN dnf install -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
-        libreoffice-writer libreoffice-calc libreoffice-impress \
-    && dnf clean all && rm -rf /var/cache/dnf \
-    && soffice --version
+# CentOS Stream 10 (the base image since docling-serve v1.42.0) has no LibreOffice packages, so
+# Writer, Calc and Impress come from The Document Foundation's RPMs, pinned by version and SHA-256
+# (the build number is the last part of the version; the sums are in the .sha256 files next to the
+# archives). Installs to /opt/libreoffice<major.minor>, about +600 MB.
+ARG LIBREOFFICE_VERSION=26.8.3.1
+ARG LIBREOFFICE_SHA256_X86_64=432c9da50c588cbf69c9f18d20f7e86497cb2f54e478ee3dbfbd0cb74dfd8993
+ARG LIBREOFFICE_SHA256_AARCH64=41a09c1e1f117bda5de842eae96f558cde2d0da431da90247378a4b071b98acd
+RUN set -eu; V="${LIBREOFFICE_VERSION}"; LO="${V%.*.*}"; \
+    case "$(uname -m)" in \
+        x86_64) NAME=x86-64; SHA="${LIBREOFFICE_SHA256_X86_64}" ;; \
+        aarch64) NAME=aarch64; SHA="${LIBREOFFICE_SHA256_AARCH64}" ;; \
+        *) echo "No LibreOffice build pinned for $(uname -m)" >&2; exit 1 ;; \
+    esac; \
+    # The libraries soffice needs for a headless conversion (its RPMs declare none)
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 cairo nss dbus-libs cups-libs libXinerama; \
+    microdnf clean all; rm -rf /var/cache/dnf /var/cache/yum; \
+    curl -fsSL -o /tmp/libreoffice.tar.gz \
+        "https://downloadarchive.documentfoundation.org/libreoffice/old/${V}/rpm/$(uname -m)/LibreOffice_${V}_Linux_${NAME}_rpm.tar.gz"; \
+    echo "${SHA}  /tmp/libreoffice.tar.gz" | sha256sum -c -; \
+    # The base image has no tar
+    mkdir /tmp/libreoffice; \
+    python -c "import tarfile; tarfile.open('/tmp/libreoffice.tar.gz').extractall('/tmp/libreoffice', filter='data')"; \
+    cd /tmp/libreoffice/*/RPMS; \
+    set --; \
+    for P in "" -ure -writer -calc -impress -en-US; do set -- "$@" "libreoffice${LO}${P}"-"${V}"-*.rpm; done; \
+    for P in core writer calc impress draw graphicfilter images ooofonts en-US; do set -- "$@" "libobasis${LO}-${P}"-"${V}"-*.rpm; done; \
+    rpm -i --nodocs "$@"; \
+    cd /; rm -rf /tmp/libreoffice /tmp/libreoffice.tar.gz; \
+    ln -s "/opt/libreoffice${LO}/program/soffice" /usr/local/bin/soffice; \
+    soffice --version
 # Back to the upstream image's user
 USER 1001
 

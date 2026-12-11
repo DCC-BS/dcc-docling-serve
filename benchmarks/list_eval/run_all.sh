@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # List detection benchmark: Heron vs PP-DocLayout-V3 with list_detection off / rules / heron.
 #   benchmarks/list_eval/run_all.sh <image> [results dir]
-# The image needs docling-pp-doc-layout >= 0.2.6 (e.g. the published cu130 image or Dockerfile.debug).
+# The image needs docling-pp-doc-layout >= 0.2.6 (e.g. the published cu132 image or Dockerfile.debug).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 IMAGE="${1:?image}"

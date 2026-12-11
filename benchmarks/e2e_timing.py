@@ -10,7 +10,7 @@ For the docling-serve variants the wall time spans upload -> result download thr
 async API, which is what API clients experience.
 
     uv run --script benchmarks/e2e_timing.py --docs benchmarks/internal/docs
-    uv run --script benchmarks/e2e_timing.py --docs benchmarks/internal/docs --variants official-cu130 custom-cu130
+    uv run --script benchmarks/e2e_timing.py --docs benchmarks/internal/docs --variants official-cu132 custom-cu132
 """
 
 import argparse
@@ -38,8 +38,9 @@ OPTIONS = {
 
 # name -> (image without tag, needs GPU); None marks the non-Docker docling run.
 VARIANTS: dict[str, tuple[str | None, bool]] = {
-    "official-cu130": ("ghcr.io/docling-project/docling-serve-cu130", True),
-    "custom-cu130": ("ghcr.io/dcc-bs/dcc-docling-serve-cu130", True),
+    # Up to docling-serve v1.41.0 the CUDA images were -cu130 (and -cu128)
+    "official-cu132": ("ghcr.io/docling-project/docling-serve-cu132", True),
+    "custom-cu132": ("ghcr.io/dcc-bs/dcc-docling-serve-cu132", True),
     "local-docling": (None, True),
     "official-cpu": ("ghcr.io/docling-project/docling-serve-cpu", False),
     "custom-cpu": ("ghcr.io/dcc-bs/dcc-docling-serve-cpu", False),
@@ -289,7 +290,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--docs", type=Path, required=True, help="Folder with the documents to convert")
     parser.add_argument("--variants", nargs="+", choices=list(VARIANTS), default=list(VARIANTS))
-    parser.add_argument("--tag", default="v1.35.0", help="Tag of all docling-serve images (default: %(default)s)")
+    parser.add_argument("--tag", default="v1.42.0", help="Tag of all docling-serve images (default: %(default)s)")
     parser.add_argument(
         "--image",
         action="append",
