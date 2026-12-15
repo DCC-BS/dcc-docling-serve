@@ -17,8 +17,8 @@ image that bundles two community plugins:
 docling-serve v1.42.0 stopped building `-cu128` and `-cu130`, so ours end at `v1.41.0`. The
 CUDA 13 images need NVIDIA driver 580 or newer.
 
-Each image is tagged with the docling-serve version it is built on (e.g. `v1.42.0`) and `:latest`:
-`dcc-docling-serve:v1.42.0` is docling-serve v1.42.0 with our plugins and patches.
+Each image is tagged with the docling-serve version it is built on (e.g. `v1.43.0`) and `:latest`:
+`dcc-docling-serve:v1.43.0` is docling-serve v1.43.0 with our plugins and patches.
 
 ## Plugins
 
@@ -252,17 +252,6 @@ every image whose torch has CUDA support. CPU images are left unchanged.
 
 No request option is needed. docling already enables CUDA for RapidOCR when the
 accelerator device is CUDA, which it is by default when a GPU is visible.
-
-## Fonts for PDFs without embedded fonts
-
-docling-parse renders each page for the layout model and for OCR with the fonts of the PDF, or
-with a system font when the PDF does not embed its own (common for Arial and Times New Roman).
-Since docling-serve v1.42.0 the upstream image (CentOS Stream 10 minimal) has no fonts at all,
-and such text is drawn as one empty box per glyph: the text of the page is still read from the
-PDF, but layout sees boxes (on a 38-page report with Arial, 46 section headers instead of 81 and
-6 captions instead of 21). The image installs DejaVu, Liberation (metrics of Arial, Times New
-Roman, Courier New), Carlito (Calibri) and Caladea (Cambria), about +20 MB; the build fails if
-Arial does not resolve to Liberation.
 
 ## Legacy Office files (.doc, .rtf, .xls, .ppt)
 
@@ -868,7 +857,7 @@ check to the upgrade list below that lists still appear.
 
 Our image changes upstream in a few places (plugins, GPU OCR, the words
 of each page). Check each one before publishing an image built on a new docling-serve
-version (replace `v1.42.0` with the new tag). Build the image first (step 2) for the checks that use it.
+version (replace `v1.43.0` with the new tag). Build the image first (step 2) for the checks that use it.
 
 1. **Plugins in the web UI.** We ship upstream's UI unchanged. Check that the plugins
    still show up where the UI reads its choices from: `glm-ocr-remote` under the OCR
@@ -890,7 +879,7 @@ version (replace `v1.42.0` with the new tag). Build the image first (step 2) for
 
    ```bash
    docker build --build-arg DOCLING_SERVE_IMAGE=ghcr.io/docling-project/docling-serve-cu132 \
-     --build-arg DOCLING_SERVE_TAG=v1.42.0 -t dcc-docling-serve-test:cu132 \
+     --build-arg DOCLING_SERVE_TAG=v1.43.0 -t dcc-docling-serve-test:cu132 \
      -f plugins/Dockerfile.docling-serve plugins/
    ```
 
@@ -914,11 +903,13 @@ version (replace `v1.42.0` with the new tag). Build the image first (step 2) for
      "import docling.models.base_ocr_model as m; print(hasattr(m.BaseOcrModel, '_is_rule_like'))"
    ```
 
-5. **Fonts.** A PDF without embedded fonts must render as text, not as boxes: Arial has
-   to resolve to Liberation Sans (the build checks this too).
+5. **Fonts.** docling-parse draws a font the PDF does not embed (often Arial or Times New
+   Roman) with a system font, and an empty box per glyph when it finds none, which degrades
+   layout. docling-serve v1.42.0 shipped no font; since v1.43.0 the upstream image has DejaVu
+   Sans, and we add none. Check it is still there:
 
    ```bash
-   docker run --rm --entrypoint fc-match dcc-docling-serve-test:cu132 Arial
+   docker run --rm --entrypoint ls dcc-docling-serve-test:cu132 /usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf
    ```
 
 6. **Words of each page.** Check that the option and the field are still there,
@@ -939,7 +930,7 @@ version (replace `v1.42.0` with the new tag). Build the image first (step 2) for
    (the CELEX regulation) should not be OCR-bound:
 
    ```bash
-   uv run --script benchmarks/e2e_timing.py --docs benchmarks/internal/docs --tag v1.42.0 --variants official-cu132 custom-cu132 \
+   uv run --script benchmarks/e2e_timing.py --docs benchmarks/internal/docs --tag v1.43.0 --variants official-cu132 custom-cu132 \
      --image custom-cu132=dcc-docling-serve-test:cu132
    ```
 
@@ -951,10 +942,10 @@ version (replace `v1.42.0` with the new tag). Build the image first (step 2) for
    dcc-docling-serve-test:cu132` should show the `pp-rules` numbers from the table above.
 
 9. **Publish.** Merge to `main`, then run the *Build docling-serve with layout and OCR
-   plugins* workflow with `version=v1.42.0`:
+   plugins* workflow with `version=v1.43.0`:
 
    ```bash
-   gh workflow run cd.yml -f version=v1.42.0
+   gh workflow run cd.yml -f version=v1.43.0
    ```
 
 10. **Documentation.** Update the docling pages of the documentation repo
@@ -972,7 +963,7 @@ Runs on push/PR: lint with ruff.
 
 Builds and pushes the patched docling-serve images (default, `-cpu`, `-cu132` and its alias `-cu13`)
 to GHCR. It runs **only when dispatched manually** (Actions → *Build docling-serve with
-layout and OCR plugins* → Run workflow, or `gh workflow run cd.yml -f version=v1.42.0`);
+layout and OCR plugins* → Run workflow, or `gh workflow run cd.yml -f version=v1.43.0`);
 pushing to `main` never publishes an image. Its one input, `version`, is a docling-serve
 release tag: every variant is built on that upstream tag and published under the same tag
 and `:latest`. Moving tags such as `main` or `latest` are refused.
@@ -985,7 +976,7 @@ that digest, so all variants of one run share the same base. The digest is shown
 run summary and stored in the image labels:
 
 ```bash
-docker inspect ghcr.io/dcc-bs/dcc-docling-serve:v1.42.0 \
+docker inspect ghcr.io/dcc-bs/dcc-docling-serve:v1.43.0 \
   --format '{{ index .Config.Labels "org.opencontainers.image.base.name" }} {{ index .Config.Labels "org.opencontainers.image.base.digest" }}'
 ```
 
